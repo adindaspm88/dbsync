@@ -122,7 +122,12 @@ def module_dashboard(kode: str, tahun: int | None = None, wilayah_id: int | None
             SELECT b.variabel_id,b.periode_id,SUM(b.nilai) AS total_bps
             FROM data_bps b
             JOIN master_wilayah wb ON wb.id=b.wilayah_id
-            WHERE wb.level_wilayah='kabkot'
+            JOIN master_variabel vb ON vb.id=b.variabel_id
+            JOIN master_modul mb ON mb.id=vb.modul_id
+            WHERE (
+                wb.level_wilayah='kabkot'
+                OR (mb.kode='JAG' AND wb.level_wilayah='provinsi')
+            )
               AND (:wilayah_id IS NULL
                    OR :wilayah_id=(SELECT id FROM master_wilayah WHERE level_wilayah='provinsi' LIMIT 1)
                    OR b.wilayah_id=:wilayah_id)
@@ -131,16 +136,19 @@ def module_dashboard(kode: str, tahun: int | None = None, wilayah_id: int | None
             SELECT d.variabel_id,d.periode_id,SUM(d.nilai) AS total_dinas
             FROM data_dinas d
             JOIN master_variabel vd ON vd.id=d.variabel_id
+            JOIN master_modul md ON md.id=vd.modul_id
             JOIN master_wilayah wd ON wd.id=d.wilayah_id
             LEFT JOIN master_wilayah kecamatan ON kecamatan.id=wd.parent_id
             LEFT JOIN master_wilayah kabkot ON kabkot.id=kecamatan.parent_id
             WHERE (
                 wd.level_wilayah='kabkot'
+                OR (md.kode='JAG' AND wd.level_wilayah='provinsi')
                 OR (vd.kode='LT_LLBS' AND wd.level_wilayah='deskel')
             )
               AND (:wilayah_id IS NULL
                    OR :wilayah_id=(SELECT id FROM master_wilayah WHERE level_wilayah='provinsi' LIMIT 1)
                    OR wd.id=:wilayah_id
+                   OR (md.kode='JAG' AND wd.level_wilayah='provinsi' AND wd.id=:wilayah_id)
                    OR (vd.kode='LT_LLBS' AND wd.level_wilayah='deskel' AND kabkot.id=:wilayah_id))
             GROUP BY d.variabel_id,d.periode_id
         )
