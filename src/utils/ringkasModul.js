@@ -35,6 +35,62 @@ export function ringkasPadi(rows) {
   };
 }
 
+// Jagung: luas panen utama dan produksi pipilan kering kadar air 14%, tanpa hijauan/muda.
+export function ringkasJagung(rows, periodes) {
+  const perBulan = periodes.filter((p) => p.jenis_periode === "bulanan");
+  const periodById = Object.fromEntries(perBulan.map((p) => [p.id, p]));
+  const produksi = rows.filter((r) => r.kode === "PR_JAG_PK14" && r.jenis_periode === "bulanan"
+    && (Number(r.total_bps) > 0 || Number(r.total_dinas) > 0));
+  const urutPeriode = (a, b) => {
+    const pa = periodById[a.periode_id], pb = periodById[b.periode_id];
+    return Number(pb?.tahun || b.tahun) - Number(pa?.tahun || a.tahun)
+      || Number(pb?.nomor_periode || b.nomor_periode) - Number(pa?.nomor_periode || a.nomor_periode);
+  };
+  const prd = produksi.sort(urutPeriode)[0];
+  if (!prd) return null;
+
+  const sumber = Number(prd.total_bps) > 0 ? "BPS" : "Dinas";
+  const field = sumber === "BPS" ? "total_bps" : "total_dinas";
+  const nilaiProduksi = Number(prd[field]) || 0;
+  const lp = rows.find((r) => r.kode === "LP_JAG" && r.periode_id === prd.periode_id);
+  const nilaiLuas = Number(lp?.[field]) || 0;
+  const produksiDinas = Number(prd.total_dinas) || 0;
+  const selisih = Number(prd.total_bps) > 0 && produksiDinas > 0
+    ? ((Number(prd.total_bps) - produksiDinas) / produksiDinas) * 100
+    : null;
+  const periodTerpilih = periodById[prd.periode_id];
+  const monthsForTrend = perBulan.filter((p) => Number(p.tahun) < Number(periodTerpilih?.tahun || prd.tahun)
+    || (Number(p.tahun) === Number(periodTerpilih?.tahun || prd.tahun) && Number(p.nomor_periode) <= Number(periodTerpilih?.nomor_periode || prd.nomor_periode)))
+    .sort((a, b) => Number(a.tahun) - Number(b.tahun) || Number(a.nomor_periode) - Number(b.nomor_periode))
+    .slice(-12);
+  const productionByPeriod = Object.fromEntries(produksi.map((r) => [r.periode_id, r]));
+  const seri = monthsForTrend.map((p) => {
+    const row = productionByPeriod[p.id];
+    if (!row) return null;
+    return Number(row.total_bps) > 0 ? Number(row.total_bps) : Number(row.total_dinas) || null;
+  });
+  const labelPeriode = periodTerpilih?.periode_label || prd.periode_label;
+  const luasDinas = Number(lp?.total_dinas) || 0;
+
+  return {
+    periode: labelPeriode,
+    sumber,
+    kalimat: `Jagung ${labelPeriode}: luas panen ${fmt(nilaiLuas)} ha dan produksi pipilan kering 14% ${fmt(nilaiProduksi)} ton (${sumber}).`,
+    seri,
+    status: [
+      { teks: `Data sampai ${labelPeriode}`, nada: "ok" },
+      { teks: produksiDinas > 0 && luasDinas > 0 ? "Data Dinas lengkap" : produksiDinas > 0 ? "Dinas baru lapor produksi" : luasDinas > 0 ? "Dinas baru lapor luas panen" : "Dinas belum lapor", nada: produksiDinas > 0 && luasDinas > 0 ? "ok" : "warn" },
+    ],
+    tiles: [
+      { label: "Luas panen jagung", value: nilaiLuas, unit: "ha" },
+      { label: "Produksi jagung PK 14%", value: nilaiProduksi, unit: "ton" },
+      selisih == null
+        ? { label: "Selisih BPS–Dinas", teks: "Belum ada", unit: "produksi bulan ini" }
+        : { label: "Selisih BPS–Dinas", teks: `${selisih >= 0 ? "+" : ""}${fmt(selisih, 1)}%`, unit: "produksi" },
+    ],
+  };
+}
+
 // Hortikultura: tahun terbaru, Januari sampai bulan terakhir yang datanya lengkap, dibanding periode sama tahun lalu.
 export function ringkasHor(variables, periodes, rows) {
   const varById = {}, nama = {}, sat = {};

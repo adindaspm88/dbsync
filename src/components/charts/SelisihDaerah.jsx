@@ -21,8 +21,14 @@ export default function SelisihDaerah({ kodeModul, variables, data, wilayahs, pe
   const [hasil, setHasil] = useState({ kunci: "", rows: [], galat: false });
   const [mode, setMode] = useState("selisih");
 
+  useEffect(() => {
+    if (kodeModul !== "PAD" && mode === "titik") setMode("selisih");
+  }, [kodeModul, mode]);
+
   // Bulan yang punya data BPS dan Dinas sekaligus, terbaru dulu.
-  const bulanLengkap = (kode) => data.filter((r) => r.kode === kode && r.jenis_periode === "bulanan" && Number(r.total_bps) > 0 && Number(r.total_dinas) > 0).sort((a, b) => b.periode_id - a.periode_id);
+  const bulanLengkap = (kode) => data.filter((r) => r.kode === kode && r.jenis_periode === "bulanan"
+    && (kodeModul === "JAG" ? Number(r.total_bps) > 0 || Number(r.total_dinas) > 0 : Number(r.total_bps) > 0 && Number(r.total_dinas) > 0))
+    .sort((a, b) => b.periode_id - a.periode_id);
   const kodeAktif = kodeVar ?? variables.find((v) => bulanLengkap(v.kode).length)?.kode ?? variables[0]?.kode;
   const periodeList = bulanLengkap(kodeAktif);
   const periode = periodeList.find((r) => r.periode_id === periodeId) ?? periodeList[0];
@@ -68,17 +74,23 @@ export default function SelisihDaerah({ kodeModul, variables, data, wilayahs, pe
   const aktif = perKode[hover] || perKode[dipilih];
   const memuat = kunci && hasil.kunci !== kunci;
   const satuan = variabel?.satuan || "";
+  const namaModul = kodeModul === "JAG" ? "Jagung" : "Padi";
+  const dataProvinsi = hasil.rows.some((row) => wilayahs.some((w) => w.level_wilayah === "provinsi" && w.nama_wilayah.toUpperCase() === String(row.nama_wilayah).toUpperCase()));
+  const modes = kodeModul === "PAD"
+    ? [["selisih", "Selisih BPS–Dinas"], ["terbesar", "Wilayah terbesar"], ["titik", "Titik Luas Tanam Luar LBS"]]
+    : [["selisih", "Selisih BPS–Dinas"], ["terbesar", "Wilayah terbesar"]];
+  const modeAktif = kodeModul === "PAD" || mode === "terbesar" ? mode : "selisih";
 
   return (
     <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
-      <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">Peta Padi per kabupaten/kota</h3>
-      <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800 sm:max-w-2xl" role="group" aria-label="Tampilan peta">
-        {[["selisih", "Selisih BPS–Dinas"], ["terbesar", "Wilayah terbesar"], ["titik", "Titik Luas Tanam Luar LBS"]].map(([k, n]) => (
-          <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)}
-            className={`rounded-lg px-2 py-1.5 text-xs font-semibold sm:text-sm ${mode === k ? "bg-emerald-600 text-white shadow" : "text-slate-600 dark:text-slate-300"}`}>{n}</button>
+      <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">Peta {namaModul} per kabupaten/kota</h3>
+      <div className={`mt-3 grid ${modes.length === 3 ? "grid-cols-3" : "grid-cols-2"} gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800 sm:max-w-2xl`} role="group" aria-label="Tampilan peta">
+        {modes.map(([k, n]) => (
+          <button key={k} type="button" aria-pressed={modeAktif === k} onClick={() => setMode(k)}
+            className={`rounded-lg px-2 py-1.5 text-xs font-semibold sm:text-sm ${modeAktif === k ? "bg-emerald-600 text-white shadow" : "text-slate-600 dark:text-slate-300"}`}>{n}</button>
         ))}
       </div>
-      {mode === "titik" ? <TitikLuarLbs kodeModul={kodeModul} wilayahs={wilayahs} /> : mode === "terbesar" ? <WilayahTerbesar kodeModul={kodeModul} variables={variables} wilayahs={wilayahs} periodes={periodes} tahun={tahun} /> : (
+      {modeAktif === "titik" && kodeModul === "PAD" ? <TitikLuarLbs kodeModul={kodeModul} wilayahs={wilayahs} /> : modeAktif === "terbesar" ? <WilayahTerbesar kodeModul={kodeModul} variables={variables} wilayahs={wilayahs} periodes={periodes} tahun={tahun} /> : (
       <>
       <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
         Selisih = Dinas − BPS, dalam persen terhadap BPS. Sampai {AMBANG.sesuai}% dianggap sesuai, {AMBANG.sesuai}–{AMBANG.cek}% perlu dicek, lebih dari {AMBANG.cek}% selisih besar.
@@ -90,7 +102,7 @@ export default function SelisihDaerah({ kodeModul, variables, data, wilayahs, pe
             {variables.map((v) => <option key={v.kode} value={v.kode}>{v.nama}</option>)}
           </select>
         </label>
-        <label className="text-sm font-medium text-slate-600 dark:text-slate-300">Bulan (yang datanya lengkap)
+        <label className="text-sm font-medium text-slate-600 dark:text-slate-300">{kodeModul === "JAG" ? "Bulan (data tersedia)" : "Bulan (yang datanya lengkap)"}
           <select className={`${selectCls} mt-1`} value={periode?.periode_id ?? ""} disabled={!periodeList.length} onChange={(e) => { setPeriodeId(Number(e.target.value)); setDipilih(null); }}>
             {periodeList.map((r) => <option key={r.periode_id} value={r.periode_id}>{r.periode_label}</option>)}
           </select>
@@ -98,11 +110,18 @@ export default function SelisihDaerah({ kodeModul, variables, data, wilayahs, pe
       </div>
 
       {!periode ? (
-        <p className="mt-6 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">Belum ada bulan dengan data BPS dan Dinas sekaligus untuk variabel ini pada tahun terpilih.</p>
+        <p className="mt-6 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">{kodeModul === "JAG" ? "Belum ada data bulanan Jagung pada tahun terpilih." : "Belum ada bulan dengan data BPS dan Dinas sekaligus untuk variabel ini pada tahun terpilih."}</p>
       ) : memuat ? (
         <p className="mt-6 text-sm text-slate-500">Memuat selisih per daerah…</p>
       ) : hasil.galat ? (
         <p role="alert" className="mt-6 rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">Data selisih per daerah tidak dapat dimuat.</p>
+      ) : kodeModul === "JAG" && !daerah.length ? (
+        <div className="mt-5 grid grid-cols-1 items-center gap-5 lg:grid-cols-2">
+          <svg viewBox={`0 0 ${PETA.w} ${PETA.h}`} className="mx-auto w-full max-w-[560px] text-white dark:text-slate-900" role="img" aria-label="Peta kabupaten/kota Jawa Barat; data Jagung per kabupaten/kota belum tersedia">
+            {PETA.features.map((f) => <path key={f.kode} d={f.d} fill="#e2e8f0" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" className="dark:fill-slate-700" />)}
+          </svg>
+          <p className="rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600 dark:bg-slate-800 dark:text-slate-300">{dataProvinsi ? "Data Jagung pada periode ini tercatat di tingkat Provinsi Jawa Barat, belum per kabupaten/kota. Nilai provinsi tidak dibagi ke kabupaten/kota, jadi peta selisih menunggu data wilayah yang lebih rinci." : "Belum ada data Jagung per kabupaten/kota untuk periode ini."}</p>
+        </div>
       ) : (
         <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <svg viewBox={`0 0 ${PETA.w} ${PETA.h}`} className="mx-auto w-full max-w-[560px] text-white dark:text-slate-900" role="group" aria-label="Peta selisih BPS dan Dinas per kabupaten/kota">

@@ -71,7 +71,17 @@ export default function WilayahTerbesar({ kodeModul, variables, wilayahs, period
 
   if (hasil.galat) return <p role="alert" className="mt-6 rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">Data per kabupaten/kota tidak dapat dimuat.</p>;
   if (hasil.kunci !== `${tahun}|${versi}`) return <p className="mt-6 text-sm text-slate-500">Memuat data per kabupaten/kota…</p>;
-  if (!variabel || !bulanMaks) return <p className="mt-6 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">Belum ada data per kabupaten/kota dari {SUMBER[sumber]} pada {tahun}.</p>;
+  if (!variabel || !bulanMaks) {
+    if (kodeModul === "JAG") return (
+      <div className="mt-4 grid grid-cols-1 items-center gap-5 lg:grid-cols-2">
+        <svg viewBox={`0 0 ${PETA.w} ${PETA.h}`} className="mx-auto w-full max-w-[560px] text-white dark:text-slate-900" role="img" aria-label={`Peta kabupaten/kota Jawa Barat; data ${SUMBER[sumber]} Jagung per kabupaten/kota belum tersedia`}>
+          {PETA.features.map((f) => <path key={f.kode} d={f.d} fill="#e2e8f0" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" className="dark:fill-slate-700" />)}
+        </svg>
+        <p className="rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Belum ada data {SUMBER[sumber]} Jagung per kabupaten/kota pada {tahun}. Peta akan terisi setelah data tingkat kabupaten/kota tersedia.</p>
+      </div>
+    );
+    return <p className="mt-6 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">Belum ada data per kabupaten/kota dari {SUMBER[sumber]} pada {tahun}.</p>;
+  }
 
   const lima = pilih.daftar.slice(0, 5), bagianLima = lima.reduce((a, x) => a + x.share, 0), satuan = variabel.satuan || "";
   return (

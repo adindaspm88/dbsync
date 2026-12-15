@@ -123,7 +123,7 @@ export default function DashboardModul() {
         {latestCards.map((row) => <CardProgress key={row.variabel_id} title={row.nama} nilaiBps={row.total_bps} nilaiDinas={row.total_dinas} labelPeriode={row.periode_label} tahun={row.tahun} satuan={row.satuan} color={color} icon={ikonKartu(row.kode)} seri={seriKartu(row.kode)} moduleCode={kodeModul}/>)}
       </div>
 
-      {kodeModul === "PAD" && !loadingData && <SelisihDaerah kodeModul={kodeModul} variables={variables} data={data} wilayahs={lookups.wilayahs} periodes={lookups.periodes} tahun={selectedYear} />}
+      {["PAD", "JAG"].includes(kodeModul) && !loadingData && <SelisihDaerah kodeModul={kodeModul} variables={variables} data={data} wilayahs={lookups.wilayahs} periodes={lookups.periodes} tahun={selectedYear} />}
 
       {loadingData
         ? <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center text-slate-500">Memuat grafik…</div>

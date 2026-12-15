@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getDashboardData, getHortikulturaData, getLookups, getModules, getModuleVariables } from "../services/dashboardService";
-import { fmt, ringkas, ringkasHor, ringkasPadi } from "../utils/ringkasModul";
+import { fmt, ringkas, ringkasHor, ringkasJagung, ringkasPadi } from "../utils/ringkasModul";
 
 // Tema warna dan ikon setiap modul
 const moduleConfig = [
@@ -188,10 +188,11 @@ function ModuleHome() {
   const [ringkasan, setRingkasan] = useState(null);
   useEffect(() => {
     const kode = modules.map((m) => m.kode);
-    if (!kode.includes("PAD") && !kode.includes("HOR")) return undefined;
+    if (!kode.includes("PAD") && !kode.includes("HOR") && !kode.includes("JAG")) return undefined;
     let aktif = true;
     const tugas = [
       kode.includes("PAD") && ["PAD", getDashboardData("PAD").then(ringkasPadi)],
+      kode.includes("JAG") && ["JAG", Promise.all([getDashboardData("JAG"), getLookups()]).then(([rows, lookup]) => ringkasJagung(rows, lookup.periodes))],
       kode.includes("HOR") && ["HOR", Promise.all([getModuleVariables("HOR"), getLookups(), getHortikulturaData()]).then(([v, l, r]) => ringkasHor(v, l.periodes, r))],
     ].filter(Boolean);
     Promise.all(tugas.map(([k, p]) => p.then((v) => [k, v]).catch(() => [k, null])))
@@ -216,7 +217,7 @@ function ModuleHome() {
     );
   }, [modules, search]);
 
-  const kalimat = ["PAD", "HOR"].map((k) => ringkasan?.[k]?.kalimat).filter(Boolean);
+  const kalimat = ["PAD", "HOR", "JAG"].map((k) => ringkasan?.[k]?.kalimat).filter(Boolean);
 
   return (
     <div className="space-y-8 pb-10">
@@ -391,7 +392,7 @@ function ModuleHome() {
                 const Icon = meta.icon;
                 const theme = colorThemes[meta.color];
                 const sorot = ringkasan?.[item.kode];
-                const menunggu = ringkasan === null && ["PAD", "HOR"].includes(item.kode);
+                const menunggu = ringkasan === null && ["PAD", "HOR", "JAG"].includes(item.kode);
                 const warnaGaris = { orange: "text-orange-500", emerald: "text-emerald-500" }[meta.color] || "text-blue-500";
 
                 return (
@@ -453,7 +454,7 @@ function ModuleHome() {
                         </div>
                         <div className={`mt-3 ${warnaGaris}`}>
                           <Sparkline data={sorot.seri} label={`Tren produksi ${item.nama} 12 bulan terakhir`} />
-                          <p className="text-[11px] text-slate-400">Tren produksi bulanan, 12 bulan terakhir</p>
+                          <p className="text-[11px] text-slate-400">Tren produksi bulanan, 12 bulan terakhir{sorot.sumber ? ` · ${sorot.sumber}` : ""}</p>
                         </div>
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           {sorot.status.map((st) => (
