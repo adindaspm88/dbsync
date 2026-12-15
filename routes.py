@@ -831,6 +831,7 @@ def import_data(
     sumber: str = Form(...),
     variabel_id: int = Form(...),
     file: UploadFile = File(...),
+    timpa_data: bool = Form(False),
     db: Session = Depends(get_db),
     user=Depends(get_current_user)
 ):
@@ -894,6 +895,8 @@ def import_data(
         return False
 
     count = 0
+    inserted = 0
+    updated = 0
     skipped_by_reason = defaultdict(int)
     skipped_rows = []
     max_skipped_details = 200
@@ -970,34 +973,58 @@ def import_data(
             record_skip(excel_row, f"Instansi aktif sumber {sumber.upper()} tidak ditemukan untuk wilayah ini.")
             continue
 
+        table = "data_dinas" if sumber == "dinas" else "data_bps"
+        existing_id = db.execute(text(f"""
+            SELECT id FROM {table}
+            WHERE variabel_id=:v AND instansi_id=:i AND wilayah_id=:w AND periode_id=:p
+            LIMIT 1
+        """), {"v": variabel_id, "i": row_instansi_id, "w": region_id, "p": period_id}).scalar()
+        if existing_id and not timpa_data:
+            record_skip(excel_row, "Data dengan sumber, variabel, wilayah, dan periode ini sudah ada. Aktifkan checklist 'Timpa data yang sudah ada' untuk memperbaruinya.")
+            continue
+
         if sumber == "dinas":
             latitude = pd.to_numeric(row_value(row, "Latitude", "Lat"), errors="coerce")
             longitude = pd.to_numeric(row_value(row, "Longitude", "Lng"), errors="coerce")
-            db.execute(text("""
-                INSERT INTO data_dinas
-                    (variabel_id,periode_id,instansi_id,wilayah_id,nilai,latitude,longitude,nama_kelompok,created_by,updated_by,created_at)
-                VALUES (:v,:p,:i,:w,:n,:lat,:lng,:kel,:user_id,:user_id,NOW())
-                ON DUPLICATE KEY UPDATE nilai=VALUES(nilai),latitude=VALUES(latitude),longitude=VALUES(longitude),
-                    nama_kelompok=VALUES(nama_kelompok),updated_by=VALUES(updated_by),updated_at=NOW()
-            """), {
+            values = {
                 "v": variabel_id, "p": period_id, "i": row_instansi_id, "w": region_id, "n": float(value),
                 "lat": None if pd.isna(latitude) else float(latitude),
                 "lng": None if pd.isna(longitude) else float(longitude),
                 "kel": str(row_value(row, "Nama Kelompok", "Kelompok") or "") or None, "user_id": user["id"],
-            })
+            }
+            if existing_id:
+                db.execute(text("""
+                    UPDATE data_dinas SET nilai=:n,latitude=:lat,longitude=:lng,nama_kelompok=:kel,
+                        updated_by=:user_id,updated_at=NOW() WHERE id=:id
+                """), {**values, "id": existing_id})
+            else:
+                db.execute(text("""
+                    INSERT INTO data_dinas
+                        (variabel_id,periode_id,instansi_id,wilayah_id,nilai,latitude,longitude,nama_kelompok,created_by,updated_by,created_at)
+                    VALUES (:v,:p,:i,:w,:n,:lat,:lng,:kel,:user_id,:user_id,NOW())
+                """), values)
         else:
-            db.execute(text("""
-                INSERT INTO data_bps (variabel_id,instansi_id,periode_id,wilayah_id,nilai,created_by,updated_by,created_at)
-                VALUES (:v,:i,:p,:w,:n,:user_id,:user_id,NOW())
-                ON DUPLICATE KEY UPDATE nilai=VALUES(nilai),updated_by=VALUES(updated_by),updated_at=NOW()
-            """), {"v": variabel_id, "i": row_instansi_id, "p": period_id, "w": region_id, "n": float(value), "user_id": user["id"]})
+            values = {"v": variabel_id, "i": row_instansi_id, "p": period_id, "w": region_id, "n": float(value), "user_id": user["id"]}
+            if existing_id:
+                db.execute(text("UPDATE data_bps SET nilai=:n,updated_by=:user_id,updated_at=NOW() WHERE id=:id"), {**values, "id": existing_id})
+            else:
+                db.execute(text("""
+                    INSERT INTO data_bps (variabel_id,instansi_id,periode_id,wilayah_id,nilai,created_by,updated_by,created_at)
+                    VALUES (:v,:i,:p,:w,:n,:user_id,:user_id,NOW())
+                """), values)
         count += 1
+        if existing_id:
+            updated += 1
+        else:
+            inserted += 1
 
     db.commit()
     skipped = sum(skipped_by_reason.values())
     return {
-        "message": f"Import selesai: {count} baris berhasil, {skipped} baris dilewati.",
+        "message": f"Import selesai: {inserted} data baru, {updated} data ditimpa, {skipped} baris dilewati.",
         "imported": count,
+        "inserted": inserted,
+        "updated": updated,
         "skipped": skipped,
         "skipped_by_reason": dict(skipped_by_reason),
         "skipped_rows": skipped_rows,
