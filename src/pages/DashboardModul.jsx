@@ -120,7 +120,7 @@ export default function DashboardModul() {
       )}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-5">
-        {latestCards.map((row) => <CardProgress key={row.variabel_id} title={row.nama} nilaiBps={row.total_bps} nilaiDinas={row.total_dinas} labelPeriode={row.periode_label} tahun={row.tahun} satuan={row.satuan} color={color} icon={ikonKartu(row.kode)} seri={seriKartu(row.kode)} moduleCode={kodeModul}/>)}
+        {latestCards.map((row) => <CardProgress key={row.variabel_id} title={row.nama} nilaiBps={row.total_bps} nilaiDinas={row.total_dinas} labelPeriode={row.periode_label} tahun={row.tahun} satuan={row.satuan} color={color} icon={ikonKartu(row.kode)} seri={seriKartu(row.kode)} moduleCode={kodeModul} variableCode={row.kode}/>)}
       </div>
 
       {["PAD", "JAG"].includes(kodeModul) && !loadingData && <SelisihDaerah kodeModul={kodeModul} variables={variables} data={data} wilayahs={lookups.wilayahs} periodes={lookups.periodes} tahun={selectedYear} />}

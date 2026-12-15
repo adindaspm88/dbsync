@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { getComparisonData, saveDinasValue } from "../services/comparisonService";
 import { getLookups, getModules, getModuleVariables } from "../services/dashboardService";
 import FilterCard from "../components/filters/FilterCard";
@@ -7,7 +7,8 @@ import ComparisonTable from "../components/tables/ComparisonTable";
 import ModalInput from "../components/modal/ModalInput";
 
 export default function PerbandinganModul() {
-  const { kode_modul } = useParams();
+  const { kode_modul, kode_variabel } = useParams();
+  const navigate = useNavigate();
   const [data, setData] = useState([]);
   const [moduleInfo, setModuleInfo] = useState(null);
   const [variables, setVariables] = useState([]);
@@ -72,12 +73,23 @@ export default function PerbandinganModul() {
     if (initializedModule === kode_modul) refresh(selectedYear);
   }, [initializedModule, kode_modul, selectedYear, refresh]);
 
+  useEffect(() => {
+    if (initializedModule !== kode_modul || !variables.length) return;
+    if (!kode_variabel || !variables.some((variable) => variable.kode_variabel === kode_variabel)) {
+      navigate(`/modul/${kode_modul}/perbandingan/${variables[0].kode_variabel}`, { replace: true });
+    }
+  }, [initializedModule, kode_modul, kode_variabel, variables, navigate]);
+
   const changeYear = (year) => setSelectedYear(String(year));
   const regions = lookups.wilayahs
     .filter((region) => ["provinsi", "kabkot"].includes(region.level_wilayah))
     .map((region) => ({ value: String(region.id), label: region.nama_wilayah }));
   const years = [...new Set(lookups.periodes.map((period) => Number(period.tahun)))].sort((a, b) => b - a);
-  const filtered = data.filter((row) => selectedRegion === "All" || String(row.wilayah_id) === selectedRegion);
+  const activeVariable = variables.find((variable) => variable.kode_variabel === kode_variabel)
+    || (!kode_variabel ? variables[0] : null);
+  const filtered = data.filter((row) => activeVariable
+    && row.kode_variabel === activeVariable.kode_variabel
+    && (selectedRegion === "All" || String(row.wilayah_id) === selectedRegion));
 
   const groupedData = useMemo(() => Object.values(filtered.reduce((groups, row) => {
     const key = `${row.wilayah_id}-${row.periode_id}`;
@@ -144,8 +156,8 @@ export default function PerbandinganModul() {
     <div className="space-y-6">
       <header className="flex flex-col gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 className="text-left text-2xl font-bold text-slate-800">Perbandingan {moduleInfo?.nama || "Modul"}</h2>
-          <p className="mt-1 text-sm text-slate-600">Perbandingan seluruh variabel modul antara data BPS dan Dinas menurut periode dan wilayah.</p>
+          <h2 className="text-left text-2xl font-bold text-slate-800">Perbandingan {activeVariable?.nama_variabel || moduleInfo?.nama || "Modul"}</h2>
+          <p className="mt-1 text-sm text-slate-600">Perbandingan data BPS dan Dinas untuk variabel {activeVariable?.nama_variabel || "yang dipilih"} menurut periode dan wilayah.</p>
         </div>
         <input aria-label="Cari" placeholder="Cari wilayah atau periode…" value={search} onChange={(event) => setSearch(event.target.value)} className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 md:w-80" />
       </header>
@@ -153,7 +165,7 @@ export default function PerbandinganModul() {
       <FilterCard selectedVariable="All" setSelectedVariable={() => {}} selectedRegion={selectedRegion} setSelectedRegion={setSelectedRegion} selectedYear={selectedYear} setSelectedYear={changeYear} regions={regions} years={years} showVariable={false} />
       {loading
         ? <div className="rounded-3xl border bg-white p-10 text-center text-slate-600">Memuat data perbandingan…</div>
-        : <ComparisonTable groupedData={groupedData} variables={variables} moduleInfo={moduleInfo} onEdit={openEdit} />}
+        : <ComparisonTable groupedData={groupedData} variables={activeVariable ? [activeVariable] : []} moduleInfo={moduleInfo} onEdit={openEdit} />}
       <ModalInput openModal={openModal} setOpenModal={setOpenModal} formData={formData} setFormData={setFormData} onSubmit={submit} isEdit={selected?.isEdit ?? false} />
     </div>
   );

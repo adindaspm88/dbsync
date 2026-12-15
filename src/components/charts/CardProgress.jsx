@@ -17,6 +17,7 @@ export default function CardProgress({
   icon: Icon = Sprout,
 
   moduleCode,
+  variableCode,
   seri,
   onClick,
 }) {
@@ -25,7 +26,7 @@ export default function CardProgress({
   const handleClick = () => {
     if (onClick) return onClick();
 
-    navigate(`/modul/${moduleCode}/perbandingan`);
+    navigate(`/modul/${moduleCode}/perbandingan${variableCode ? `/${variableCode}` : ""}`);
   };
 
   return (
@@ -39,7 +40,7 @@ export default function CardProgress({
       }}
       role="link"
       tabIndex={0}
-      aria-label={`Lihat perbandingan seluruh variabel modul untuk ${title}`}
+      aria-label={`Lihat perbandingan untuk ${title}`}
       className="relative bg-white rounded-2xl shadow-sm p-5 border-l-4 hover:shadow-md hover:-translate-y-1 transition-all duration-300 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       style={{ borderColor: color }}
     >
