@@ -1,0 +1,130 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import PETA from "../../data/jabarKabkot.json";
+import { getLuarLbsData } from "../../services/luarLbsService";
+
+const fmt = (v, d = 0) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: d }).format(v);
+const label = (w) => (Number(w.kode_wilayah) < 3271 ? "Kab. " : "") + w.nama_wilayah.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+const selectCls = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100";
+const WARNA = { sesuai: "#059669", beda: "#f59e0b" };
+
+// Cincin tiap poligon dibaca dari jalur SVG ("M x,y L x,y ... Z") untuk menentukan kabupaten/kota tempat sebuah titik berada.
+const CINCIN = PETA.features.map((f) => ({ kode: f.kode, rings: f.d.split("M").filter(Boolean).map((r) => r.replace("Z", "").split("L").map((p) => p.split(",").map(Number))) }));
+function dalam(x, y, rings) { // genap-ganjil, jadi lubang poligon ikut terhitung
+  let c = false;
+  for (const ring of rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+const kabDari = (x, y) => CINCIN.find((c) => dalam(x, y, c.rings))?.kode;
+
+// Titik lokasi Luas Tanam Luar LBS yang diinput Dinas, digambar di peta Jawa Barat; ukuran lingkaran menurut luas.
+export default function TitikLuarLbs({ kodeModul, wilayahs }) {
+  const [rows, setRows] = useState(null); // null = sedang memuat
+  const [galat, setGalat] = useState(false);
+  const [periode, setPeriode] = useState("semua");
+  const [hover, setHover] = useState(null);
+  const [dipilih, setDipilih] = useState(null);
+  const [kabPilih, setKabPilih] = useState(null);
+
+  useEffect(() => {
+    let aktif = true;
+    getLuarLbsData(kodeModul).then((r) => aktif && setRows(r)).catch(() => aktif && setGalat(true));
+    return () => { aktif = false; };
+  }, [kodeModul]);
+
+  const namaKab = useMemo(() => Object.fromEntries(wilayahs.filter((w) => w.level_wilayah === "kabkot").map((w) => [w.kode_wilayah, label(w)])), [wilayahs]);
+  const titik = useMemo(() => (rows || []).filter((r) => r.latitude != null && r.longitude != null).map((r) => {
+    const { minx, maxy, k, S } = PETA.proj;
+    const x = (Number(r.longitude) - minx) * k * S, y = (maxy - Number(r.latitude)) * S;
+    const tercatat = String(r.kode_wilayah).slice(0, 4), lokasi = kabDari(x, y);
+    return { id: r.id, x, y, nilai: Number(r.nilai_dinas) || 0, kelompok: r.kelompok, desa: r.wilayah_name, kecamatan: r.kecamatan, periode: r.periode_label, tercatat, lokasi, sesuai: lokasi === tercatat };
+  }), [rows]);
+
+  const periodeList = [...new Set(titik.map((t) => t.periode))];
+  const tampil = useMemo(() => titik.filter((t) => periode === "semua" || t.periode === periode), [titik, periode]);
+  const maks = Math.max(...tampil.map((t) => t.nilai), 1);
+  const radius = (t) => 3 + Math.sqrt(t.nilai / maks) * 9;
+  const luas = tampil.reduce((a, t) => a + t.nilai, 0);
+  const beda = tampil.filter((t) => !t.sesuai).length;
+  const perKab = useMemo(() => {
+    const m = {};
+    for (const t of tampil) {
+      if (!m[t.tercatat]) m[t.tercatat] = { kode: t.tercatat, nama: namaKab[t.tercatat] || t.tercatat, n: 0, luas: 0, beda: 0 };
+      m[t.tercatat].n += 1; m[t.tercatat].luas += t.nilai; m[t.tercatat].beda += t.sesuai ? 0 : 1;
+    }
+    return Object.values(m).sort((a, b) => b.luas - a.luas);
+  }, [tampil, namaKab]);
+  const aktif = tampil.find((t) => t.id === hover) || tampil.find((t) => t.id === dipilih);
+
+  if (galat) return <p role="alert" className="mt-6 rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">Titik Luas Tanam Luar LBS tidak dapat dimuat.</p>;
+  if (rows === null) return <p className="mt-6 text-sm text-slate-500">Memuat titik Luas Tanam Luar LBS…</p>;
+  if (!titik.length) return <p className="mt-6 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">Belum ada titik Luas Tanam Luar LBS yang diinput Dinas.</p>;
+
+  return (
+    <div className="mt-4">
+      <p className="text-sm text-slate-500 dark:text-slate-400">
+        Titik lokasi Luas Tanam di Luar Lahan Baku Sawah (LBS) yang diinput Dinas. Ukuran lingkaran menurut luas (ha); terbesar {fmt(maks, 1)} ha.
+      </p>
+      <label className="mt-3 block text-sm font-medium text-slate-600 dark:text-slate-300 sm:max-w-sm">Periode
+        <select className={`${selectCls} mt-1`} value={periode} onChange={(e) => { setPeriode(e.target.value); setDipilih(null); setKabPilih(null); }}>
+          <option value="semua">Semua periode ({titik.length} titik)</option>
+          {periodeList.map((p) => <option key={p} value={p}>{p} ({titik.filter((t) => t.periode === p).length} titik)</option>)}
+        </select>
+      </label>
+
+      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <svg viewBox={`0 0 ${PETA.w} ${PETA.h}`} className="mx-auto w-full max-w-[560px] text-white dark:text-slate-900" role="group" aria-label="Peta titik Luas Tanam Luar LBS">
+          {PETA.features.map((f) => <path key={f.kode} d={f.d} fillRule="evenodd" className="fill-emerald-50 dark:fill-slate-800" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" pointerEvents="none" />)}
+          {[...tampil].sort((a, b) => b.nilai - a.nilai).map((t) => (
+            <circle key={t.id} cx={t.x} cy={t.y} r={radius(t) + (t.id === dipilih ? 2 : 0)} fill={t.sesuai ? WARNA.sesuai : WARNA.beda}
+              fillOpacity={kabPilih && t.tercatat !== kabPilih ? 0.12 : 0.7} stroke={t.id === dipilih ? "#0f172a" : "#ffffff"} strokeWidth={t.id === dipilih ? 3 : 1}
+              className="cursor-pointer outline-none" tabIndex={0} role="button" aria-label={`${t.kelompok}, ${t.desa}: ${fmt(t.nilai, 1)} ha`}
+              onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(t.id)} onBlur={() => setHover(null)}
+              onClick={() => setDipilih(t.id === dipilih ? null : t.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDipilih(t.id === dipilih ? null : t.id); } }} />
+          ))}
+        </svg>
+
+        <div className="space-y-4">
+          <div className="min-h-[104px] rounded-2xl bg-slate-50 p-4 dark:bg-slate-800" aria-live="polite">
+            {aktif ? (
+              <>
+                <p className="text-sm font-bold text-slate-800 dark:text-slate-100">{aktif.kelompok || "Tanpa nama kelompok"} · {fmt(aktif.nilai, 1)} ha</p>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Desa/kel. {aktif.desa}, kec. {aktif.kecamatan || "–"}, {namaKab[aktif.tercatat] || aktif.tercatat} · {aktif.periode}</p>
+                {!aktif.sesuai && <p className="mt-1 text-sm font-medium text-amber-700 dark:text-amber-300">Koordinat berada di {namaKab[aktif.lokasi] || "luar peta Jawa Barat"}, berbeda dengan wilayah tercatat. Perlu dicek koordinat atau kode wilayahnya.</p>}
+              </>
+            ) : <p className="text-sm text-slate-500 dark:text-slate-400">Arahkan kursor atau klik sebuah titik untuk melihat kelompok, desa, dan luasnya.</p>}
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            {[["Titik", fmt(tampil.length)], ["Luas", `${fmt(luas, 1)} ha`], ["Kab/kota", fmt(perKab.length)]].map(([k, v]) => (
+              <div key={k} className="rounded-xl bg-slate-50 p-2 dark:bg-slate-800"><p className="text-[11px] text-slate-500 dark:text-slate-400">{k}</p><p className="text-base font-bold text-slate-800 dark:text-slate-100">{v}</p></div>
+            ))}
+          </div>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+            <li className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-full" style={{ background: WARNA.sesuai }} />Koordinat sesuai kab/kota tercatat <b>({tampil.length - beda})</b></li>
+            <li className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-full" style={{ background: WARNA.beda }} />Koordinat di kab/kota lain <b>({beda})</b></li>
+          </ul>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-slate-700 dark:text-slate-200">
+              <thead className="border-b border-slate-200 text-left text-slate-500 dark:border-slate-700"><tr><th className="py-1.5">Kab/kota (tercatat)</th><th className="py-1.5 text-right">Titik</th><th className="py-1.5 text-right">Luas (ha)</th><th className="hidden py-1.5 text-right sm:table-cell">Koordinat di luar</th></tr></thead>
+              <tbody>
+                {perKab.slice(0, 8).map((x) => (
+                  <tr key={x.kode} onClick={() => setKabPilih(x.kode === kabPilih ? null : x.kode)} className={`cursor-pointer border-b border-slate-100 dark:border-slate-800 ${x.kode === kabPilih ? "bg-emerald-50 dark:bg-emerald-950" : ""}`}>
+                    <td className="py-1.5 font-medium">{x.nama}</td>
+                    <td className="py-1.5 text-right tabular-nums">{fmt(x.n)}</td>
+                    <td className="py-1.5 text-right tabular-nums">{fmt(x.luas, 1)}</td>
+                    <td className="hidden py-1.5 text-right tabular-nums sm:table-cell">{x.beda ? fmt(x.beda) : "–"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Delapan kab/kota dengan luas terbesar; klik baris untuk menyorot titiknya. {perKab.length > 8 ? `${perKab.length - 8} lainnya ada di halaman Luar LBS.` : ""}</p>
+          <Link to={`/modul/${kodeModul}/luar-lbs`} className="inline-block text-sm font-semibold text-emerald-700 hover:underline dark:text-emerald-300">Buka halaman Luar LBS →</Link>
+        </div>
+      </div>
+    </div>
+  );
+}

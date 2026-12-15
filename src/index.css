@@ -153,3 +153,23 @@ html.dark [role="dialog"] [class~="border-slate-100"],
 html.dark [role="dialog"] [class~="border-slate-200"] {
   border-color: #334155;
 }
+
+/* Latar bergerak bertema pertanian (AnimasiLatar.jsx) */
+.latar-anim { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.latar-mati { display: none; }
+.latar-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.latar-blob { position: absolute; border-radius: 50%; filter: blur(70px); will-change: transform; animation: latar-melayang 28s ease-in-out infinite alternate; }
+.latar-blob.lb1 { width: 42vw; height: 42vw; left: -12vw; top: -14vw; background: #34d399; opacity: 0.22; }
+.latar-blob.lb2 { width: 36vw; height: 36vw; right: -10vw; top: 20vh; background: #fbbf24; opacity: 0.16; animation-duration: 34s; animation-delay: -9s; }
+.latar-blob.lb3 { width: 34vw; height: 34vw; left: 28vw; bottom: -18vw; background: #a3e635; opacity: 0.16; animation-duration: 40s; animation-delay: -15s; }
+@keyframes latar-melayang { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(6vw, 4vh) scale(1.12); } 100% { transform: translate(-4vw, 8vh) scale(0.94); } }
+.latar-bukit { position: absolute; left: 0; right: 0; bottom: 0; height: 150px; }
+.latar-bukit svg { position: absolute; bottom: 0; left: 0; width: 200%; height: 100%; animation: latar-geser 60s linear infinite; }
+.latar-bukit .h1 { height: 55%; fill: #10b981; opacity: 0.16; animation-duration: 36s; }
+.latar-bukit .h2 { height: 75%; fill: #f59e0b; opacity: 0.12; animation-duration: 52s; animation-direction: reverse; }
+.latar-bukit .h3 { height: 100%; fill: #84cc16; opacity: 0.12; }
+@keyframes latar-geser { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+html.dark .latar-blob { opacity: 0.1 !important; }
+html.dark .latar-bukit svg { opacity: 0.1 !important; }
+@media (prefers-reduced-motion: reduce) { .latar-blob, .latar-bukit svg { animation: none; } }
+@media print { .latar-anim, .latar-tombol { display: none !important; } }

@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { BarChart3, CalendarDays, MapPinned, Wheat } from "lucide-react";
+import { BarChart3, CalendarDays, MapPinned, Package, Sprout, Wheat } from "lucide-react";
 import { getDashboardData, getLookups, getModules, getModuleVariables } from "../services/dashboardService";
 import CardProgress from "../components/charts/CardProgress";
 import FilterCard from "../components/filters/FilterCard";
 import VariableGroupCharts from "../components/charts/VariableGroupCharts";
+import SelisihDaerah from "../components/charts/SelisihDaerah";
+import { fmtPct, statusSelisih } from "../utils/selisih";
 
 const tones = { emerald: "text-emerald-700 bg-emerald-100", blue: "text-blue-700 bg-blue-100" };
+const ikonKartu = (kode) => (kode.startsWith("LP_") ? Wheat : kode.startsWith("LT_") ? Sprout : kode.startsWith("PRD_") ? Package : BarChart3);
 const padiGroups = [
   { title: "Luas Panen dan Tanam", codes: ["LP_PADI", "LT_PADI", "LT_LLBS"] },
   { title: "Produksi", codes: ["PRD_PADI", "PRD_GKG", "PRD_STR"] },
@@ -69,6 +72,14 @@ export default function DashboardModul() {
     return [{ title: "Perbandingan Variabel", codes: variables.map((variable) => variable.kode) }];
   }, [kodeModul, variables]);
 
+  const seriKartu = (kode) => data.filter((row) => row.kode === kode && row.jenis_periode === "bulanan").sort((a, b) => a.periode_id - b.periode_id).map((row) => Number(row.total_bps) || null);
+  const angka = (v) => Number(v).toLocaleString("id-ID");
+  const ringkasan = kodeModul === "PAD" ? latestCards.filter((row) => ["LP_PADI", "PRD_PADI"].includes(row.kode)).map((row) => {
+    const st = statusSelisih(row.total_bps, row.total_dinas);
+    const bps = st.kurang === "bps" || st.kurang === "keduanya" ? "BPS belum ada" : `BPS ${angka(row.total_bps)} ${row.satuan}`;
+    const dinas = st.kurang === "dinas" || st.kurang === "keduanya" ? "Dinas belum melapor" : `Dinas ${angka(row.total_dinas)} ${row.satuan}${st.pct != null ? ` (selisih ${fmtPct(st.pct)})` : ""}`;
+    return `${row.nama} ${row.periode_label}: ${bps}, ${dinas}.`;
+  }) : [];
   const theme = moduleInfo?.kode_indikator === "EKO" ? "blue" : "emerald";
   const color = theme === "blue" ? "#2563eb" : "#059669";
   if (!moduleInfo && !error) return <div className="p-10 text-center text-slate-500">Memuat modul…</div>;
@@ -96,9 +107,18 @@ export default function DashboardModul() {
         showVariable={false}
       />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {latestCards.map((row) => <CardProgress key={row.variabel_id} title={row.nama} nilaiBps={row.total_bps} nilaiDinas={row.total_dinas} labelPeriode={row.periode_label} tahun={row.tahun} satuan={row.satuan} color={color} icon={BarChart3} moduleCode={kodeModul}/>)}
+      {ringkasan.length > 0 && (
+        <div className="rounded-3xl bg-emerald-50 p-5 text-slate-700 dark:bg-emerald-950 dark:text-emerald-100">
+          <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Ringkasan</p>
+          <ul className="mt-1 space-y-1 text-base leading-relaxed">{ringkasan.map((k) => <li key={k}>{k}</li>)}</ul>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-5">
+        {latestCards.map((row) => <CardProgress key={row.variabel_id} title={row.nama} nilaiBps={row.total_bps} nilaiDinas={row.total_dinas} labelPeriode={row.periode_label} tahun={row.tahun} satuan={row.satuan} color={color} icon={ikonKartu(row.kode)} seri={seriKartu(row.kode)} moduleCode={kodeModul}/>)}
       </div>
+
+      {kodeModul === "PAD" && !loadingData && <SelisihDaerah kodeModul={kodeModul} variables={variables} data={data} wilayahs={lookups.wilayahs} periodes={lookups.periodes} tahun={selectedYear} />}
 
       {loadingData
         ? <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center text-slate-500">Memuat grafik…</div>

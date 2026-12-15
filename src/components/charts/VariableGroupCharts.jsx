@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
@@ -60,6 +60,15 @@ export default function VariableGroupCharts({ group, data, variables }) {
   const dark = theme === "dark";
   const groupVariables = group.codes.map((code) => variables.find((variable) => variable.kode === code)).filter(Boolean);
   const { barData, lineData } = useMemo(() => comparisonRows(data, groupVariables), [data, groupVariables]);
+  const [kodeTren, setKodeTren] = useState(null);
+  const tren = groupVariables.find((variable) => variable.kode === kodeTren) || groupVariables[0];
+  // Garis berhenti di bulan terakhir yang ada datanya (nol setelahnya berarti belum masuk, bukan turun).
+  const trenData = useMemo(() => {
+    if (!tren) return [];
+    const keys = [`${tren.kode}_bps`, `${tren.kode}_dinas`];
+    const last = Object.fromEntries(keys.map((k) => [k, lineData.reduce((acc, row, i) => (Number(row[k]) > 0 ? i : acc), -1)]));
+    return lineData.map((row, i) => ({ ...row, ...Object.fromEntries(keys.map((k) => [k, i <= last[k] ? row[k] : null])) }));
+  }, [lineData, tren]);
   const axisColor = dark ? "#cbd5e1" : "#64748b";
   const gridColor = dark ? "#334155" : "#e2e8f0";
   const tooltipStyle = {
@@ -83,7 +92,7 @@ export default function VariableGroupCharts({ group, data, variables }) {
               <BarChart data={barData} margin={{ top: 8, right: 12, left: 4, bottom: 8 }} barGap={3}>
                 <CartesianGrid stroke={gridColor} strokeDasharray="3 3" vertical={false}/>
                 <XAxis dataKey="variable" tick={{ fontSize: 11, fill: axisColor }} interval={0} axisLine={{ stroke: gridColor }} tickLine={false}/>
-                <YAxis tick={{ fontSize: 11, fill: axisColor }} tickFormatter={(value) => numberFormat.format(value)} axisLine={false} tickLine={false}/>
+                <YAxis width={78} tick={{ fontSize: 11, fill: axisColor }} tickFormatter={(value) => numberFormat.format(value)} axisLine={false} tickLine={false}/>
                 <Tooltip contentStyle={tooltipStyle} formatter={(value, name) => [numberFormat.format(value), name]}/>
                 <Legend wrapperStyle={{ color: axisColor, fontSize: 11 }}/>
                 {series.map((item) => <Bar key={item.key} dataKey={item.key} name={item.name} fill={item.color} radius={[5, 5, 0, 0]} maxBarSize={24}/>) }
@@ -92,16 +101,24 @@ export default function VariableGroupCharts({ group, data, variables }) {
           </div> : <p className="flex h-[340px] items-center justify-center text-sm text-slate-500">Data belum tersedia.</p>}
         </ChartPanel>
 
-        <ChartPanel title={`Tren ${group.title.toLowerCase()}`} subtitle="Perubahan bulanan BPS dan Dinas" icon={TrendingUp}>
-          {lineData.length ? <div className="h-[340px] w-full">
+        <ChartPanel title={`Tren ${tren ? tren.nama : group.title.toLowerCase()}`} subtitle="BPS dan Dinas per bulan; garis berhenti di bulan terakhir yang ada datanya" icon={TrendingUp}>
+          {groupVariables.length > 1 && (
+            <label className="mb-3 block text-xs font-medium text-slate-500 dark:text-slate-400">Variabel
+              <select value={tren.kode} onChange={(event) => setKodeTren(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                {groupVariables.map((variable) => <option key={variable.kode} value={variable.kode}>{variable.nama}</option>)}
+              </select>
+            </label>
+          )}
+          {trenData.length ? <div className="h-[290px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={lineData} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
+              <LineChart data={trenData} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
                 <CartesianGrid stroke={gridColor} strokeDasharray="3 3" vertical={false}/>
                 <XAxis dataKey="month" tick={{ fontSize: 10, fill: axisColor }} interval="preserveStartEnd" axisLine={{ stroke: gridColor }} tickLine={false}/>
-                <YAxis tick={{ fontSize: 11, fill: axisColor }} tickFormatter={(value) => numberFormat.format(value)} axisLine={false} tickLine={false}/>
+                <YAxis width={78} tick={{ fontSize: 11, fill: axisColor }} tickFormatter={(value) => numberFormat.format(value)} axisLine={false} tickLine={false}/>
                 <Tooltip contentStyle={tooltipStyle} formatter={(value, name) => [numberFormat.format(value), name]}/>
-                <Legend wrapperStyle={{ color: axisColor, fontSize: 10 }}/>
-                {series.map((item) => <Line key={item.key} type="monotone" dataKey={item.key} name={item.name} stroke={item.color} strokeWidth={2.5} strokeDasharray={item.dashed ? "6 4" : undefined} dot={false} activeDot={{ r: 4 }}/>) }
+                <Legend wrapperStyle={{ color: axisColor, fontSize: 11 }}/>
+                <Line type="monotone" dataKey={`${tren.kode}_bps`} name="BPS" stroke={variableColors[0]} strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} connectNulls={false}/>
+                <Line type="monotone" dataKey={`${tren.kode}_dinas`} name="Dinas" stroke={dinasColors[0]} strokeWidth={2.5} strokeDasharray="6 4" dot={false} activeDot={{ r: 4 }} connectNulls={false}/>
               </LineChart>
             </ResponsiveContainer>
           </div> : <p className="flex h-[340px] items-center justify-center text-sm text-slate-500">Data tren belum tersedia.</p>}

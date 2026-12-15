@@ -17,7 +17,8 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { getModules } from "../services/dashboardService";
+import { getDashboardData, getHortikulturaData, getLookups, getModules, getModuleVariables } from "../services/dashboardService";
+import { fmt, ringkas, ringkasHor, ringkasPadi } from "../utils/ringkasModul";
 
 // Tema warna dan ikon setiap modul
 const moduleConfig = [
@@ -104,7 +105,17 @@ const colorThemes = {
   },
 };
 
+// Padi dan Hortikultura sama-sama berindikator "Pertanian", jadi dibedakan lewat kode modul.
+const moduleKhusus = {
+  PAD: { icon: Wheat, color: "orange", label: "Tanaman Pangan" },
+  HOR: {
+    icon: Sprout, color: "emerald", label: "Bahan Monev",
+    deskripsi: "Bahan monitoring dan evaluasi (monev) hortikultura Jawa Barat. Data berasal dari Dinas melalui Sipedas, tanpa perbandingan dengan BPS.",
+  },
+};
+
 function getModuleMeta(item) {
+  if (moduleKhusus[item.kode]) return moduleKhusus[item.kode];
   const code = String(item.kode_indikator || "").toLowerCase();
   const name = String(item.nama || "").toLowerCase();
 
@@ -124,6 +135,26 @@ function getModuleMeta(item) {
 
   return config;
 }
+
+// Garis tren mini (tanpa pustaka grafik); nilai kosong dilewati.
+function Sparkline({ data, label }) {
+  const v = data.filter((x) => x != null);
+  if (v.length < 2) return null;
+  const W = 120, H = 32, min = Math.min(...v), r = Math.max(...v) - min || 1;
+  const pts = data.map((y, i) => (y == null ? null : [((i / (data.length - 1)) * W).toFixed(1), (H - 3 - ((y - min) / r) * (H - 8)).toFixed(1)])).filter(Boolean);
+  const garis = pts.map((p) => p.join(",")).join(" ");
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-8 w-full" role="img" aria-label={label}>
+      <polygon points={`${pts[0][0]},${H} ${garis} ${pts[pts.length - 1][0]},${H}`} fill="currentColor" opacity="0.12" />
+      <polyline points={garis} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+const lencana = { ok: "bg-emerald-50 text-emerald-700", warn: "bg-amber-50 text-amber-700" };
+
+// Banner "Ringkasan terkini" disembunyikan sementara; ubah ke true untuk menampilkannya lagi.
+const TAMPILKAN_RINGKASAN = false;
 
 function ModuleHome() {
   const [modules, setModules] = useState([]);
@@ -149,6 +180,21 @@ function ModuleHome() {
     fetchModules();
   }, [fetchModules]);
 
+  // Angka sorotan kartu; bila gagal dimuat, kartu tetap tampil tanpa angka.
+  const [ringkasan, setRingkasan] = useState(null);
+  useEffect(() => {
+    const kode = modules.map((m) => m.kode);
+    if (!kode.includes("PAD") && !kode.includes("HOR")) return undefined;
+    let aktif = true;
+    const tugas = [
+      kode.includes("PAD") && ["PAD", getDashboardData("PAD").then(ringkasPadi)],
+      kode.includes("HOR") && ["HOR", Promise.all([getModuleVariables("HOR"), getLookups(), getHortikulturaData()]).then(([v, l, r]) => ringkasHor(v, l.periodes, r))],
+    ].filter(Boolean);
+    Promise.all(tugas.map(([k, p]) => p.then((v) => [k, v]).catch(() => [k, null])))
+      .then((e) => aktif && setRingkasan(Object.fromEntries(e)));
+    return () => { aktif = false; };
+  }, [modules]);
+
   const filteredModules = useMemo(() => {
     const keyword = search.toLowerCase().trim();
 
@@ -165,6 +211,8 @@ function ModuleHome() {
         .some((value) => String(value).toLowerCase().includes(keyword))
     );
   }, [modules, search]);
+
+  const kalimat = ["PAD", "HOR"].map((k) => ringkasan?.[k]?.kalimat).filter(Boolean);
 
   return (
     <div className="space-y-8 pb-10">
@@ -229,6 +277,17 @@ function ModuleHome() {
           </div>
         </div>
       </section> */}
+
+      {/* RINGKASAN TERKINI */}
+      {TAMPILKAN_RINGKASAN && kalimat.length > 0 && (
+        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-500 to-lime-500 p-6 text-white shadow-lg shadow-emerald-900/10 sm:p-8">
+          <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full border-[28px] border-white/10" />
+          <p className="relative text-xs font-bold uppercase tracking-widest text-emerald-50">Ringkasan terkini</p>
+          <ul className="relative mt-3 space-y-2 text-base font-medium leading-relaxed sm:text-lg">
+            {kalimat.map((k) => <li key={k}>{k}</li>)}
+          </ul>
+        </section>
+      )}
 
       {/* MODULE SECTION HEADER */}
       <section className="space-y-5">
@@ -327,6 +386,9 @@ function ModuleHome() {
                 const meta = getModuleMeta(item);
                 const Icon = meta.icon;
                 const theme = colorThemes[meta.color];
+                const sorot = ringkasan?.[item.kode];
+                const menunggu = ringkasan === null && moduleKhusus[item.kode];
+                const warnaGaris = { orange: "text-orange-500", emerald: "text-emerald-500" }[meta.color] || "text-blue-500";
 
                 return (
                   <Link
@@ -360,10 +422,43 @@ function ModuleHome() {
                       </h3>
 
                       <p className="mt-2 min-h-[48px] text-sm leading-6 text-slate-500">
-                        {item.deskripsi ||
+                        {meta.deskripsi || item.deskripsi ||
                           `Dashboard dan perbandingan data ${item.nama}.`}
                       </p>
                     </div>
+
+                    {menunggu && <div className="mt-5 h-[92px] animate-pulse rounded-2xl bg-slate-50" />}
+                    {sorot && (
+                      <div className="mt-5 rounded-2xl bg-slate-50 p-3">
+                        <div className="grid grid-cols-3 gap-2">
+                          {sorot.tiles.map((t) => {
+                            const nilai = t.teks ?? ringkas(t.value);
+                            return (
+                              <div key={t.label} className="min-w-0">
+                                <p className="truncate text-[11px] text-slate-500" title={t.label}>{t.label}</p>
+                                <p className="truncate text-lg font-bold text-slate-800" title={t.teks ?? `${fmt(t.value, 1)} ${t.unit}`}>{nilai}</p>
+                                <p className="truncate text-[11px] text-slate-500" title={t.unit}>{t.unit}</p>
+                                {t.delta != null && (
+                                  <p className={`truncate text-[11px] font-semibold ${t.delta >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                                    {t.delta >= 0 ? "▲" : "▼"} {fmt(Math.abs(t.delta), 1)}% vs {t.vs}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className={`mt-3 ${warnaGaris}`}>
+                          <Sparkline data={sorot.seri} label={`Tren produksi ${item.nama} 12 bulan terakhir`} />
+                          <p className="text-[11px] text-slate-400">Tren produksi bulanan, 12 bulan terakhir</p>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {sorot.status.map((st) => (
+                            <span key={st.teks} className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${lencana[st.nada]}`}>{st.teks}</span>
+                          ))}
+                        </div>
+                        <p className="mt-2 text-[11px] text-slate-400">Data {sorot.periode}{sorot.sumber ? ` · ${sorot.sumber}` : ""}</p>
+                      </div>
+                    )}
 
                     <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
 

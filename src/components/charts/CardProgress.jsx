@@ -3,6 +3,8 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import Sparkline from "./Sparkline";
+import { WARNA_STATUS, fmtPct, statusSelisih } from "../../utils/selisih";
 
 export default function CardProgress({
   title,
@@ -15,10 +17,11 @@ export default function CardProgress({
   icon: Icon = Sprout,
 
   moduleCode,
-
+  seri,
   onClick,
 }) {
   const navigate = useNavigate();
+  const st = statusSelisih(nilaiBps, nilaiDinas);
   const handleClick = () => {
     if (onClick) return onClick();
 
@@ -71,53 +74,38 @@ export default function CardProgress({
       <div className="mt-4 space-y-3">
         {/* BPS */}
         <div className="flex items-center justify-between">
-          <p className="text-xs font-medium text-slate-500">
-            BPS
-          </p>
-
-          <p className="font-bold text-slate-800 text-right">
-            {Number(nilaiBps ?? 0).toLocaleString(
-              "id-ID"
-            )}{" "}
-            {satuan}
-          </p>
+          <p className="text-xs font-medium text-slate-500">BPS</p>
+          {st.kurang === "bps" || st.kurang === "keduanya"
+            ? <p className="text-sm font-semibold text-slate-400">Belum ada</p>
+            : <p className="font-bold text-slate-800 text-right">{Number(nilaiBps ?? 0).toLocaleString("id-ID")} {satuan}</p>}
         </div>
 
         {/* DINAS */}
         <div className="flex items-center justify-between">
-          <p className="text-xs font-medium text-slate-500">
-            Dinas
-          </p>
-
-          <p className="font-bold text-sky-700 text-right">
-            {Number(nilaiDinas ?? 0).toLocaleString(
-              "id-ID"
-            )}{" "}
-            {satuan}
-          </p>
+          <p className="text-xs font-medium text-slate-500">Dinas</p>
+          {st.kurang === "dinas" || st.kurang === "keduanya"
+            ? <p className="text-sm font-semibold text-slate-400">Belum lapor</p>
+            : <p className="font-bold text-sky-700 text-right">{Number(nilaiDinas ?? 0).toLocaleString("id-ID")} {satuan}</p>}
         </div>
 
-        {/* GAP */}
-        <div className="flex items-center justify-between border-t pt-2">
-          <p className="text-xs font-medium text-slate-500">
-            Gap
-          </p>
-
-          <p
-            className={`font-semibold text-right ${
-              (nilaiDinas ?? 0) - (nilaiBps ?? 0) >= 0
-                ? "text-emerald-600"
-                : "text-red-600"
-            }`}
-          >
-            {(
-              (nilaiDinas ?? 0) -
-              (nilaiBps ?? 0)
-            ).toLocaleString("id-ID")}{" "}
-            {satuan}
-          </p>
+        {/* SELISIH = Dinas - BPS; warna menurut ambang di utils/selisih.js */}
+        <div className="border-t pt-2">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium text-slate-500">Selisih</p>
+            {st.pct == null
+              ? <p className="text-sm font-semibold text-slate-500">{st.teks}</p>
+              : <p className="text-right font-semibold" style={{ color: WARNA_STATUS[st.kode] }}>{st.gap.toLocaleString("id-ID", { maximumFractionDigits: 1 })} {satuan} <span className="text-xs">({fmtPct(st.pct)})</span></p>}
+          </div>
+          {st.pct != null && <p className="mt-0.5 text-right text-[11px] font-medium" style={{ color: WARNA_STATUS[st.kode] }}>{st.teks}</p>}
         </div>
       </div>
+
+      {seri && seri.filter((x) => x != null).length > 1 && (
+        <div className="mt-3" style={{ color }}>
+          <Sparkline data={seri} label={`Tren BPS bulanan ${title}`} />
+          <p className="text-[11px] text-slate-400">Tren BPS bulanan</p>
+        </div>
+      )}
 
       {/* PROGRESS */}
       {percent !== undefined && (
