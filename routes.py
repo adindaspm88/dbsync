@@ -1017,3 +1017,40 @@ def edit(sumber: str, id: int, nilai: float, db=Depends(get_db), user=Depends(ge
     db.commit()
 
     return {"status": "updated"}
+
+
+@router.get("/hortikultura/data")
+def hortikultura_data(db=Depends(get_db), user=Depends(get_current_user)):
+    # Ringkas untuk dashboard: [variabel_id, periode_id, wilayah_id, nilai]
+    rows = db.execute(text("""
+        SELECT b.variabel_id, b.periode_id, b.wilayah_id, b.nilai
+        FROM data_dinas b JOIN master_variabel v ON v.id=b.variabel_id JOIN master_modul m ON m.id=v.modul_id
+        WHERE m.kode='HOR' AND v.is_active=1 AND m.is_active=1
+    """)).all()
+    return [[r[0], r[1], r[2], float(r[3])] for r in rows]
+
+
+@router.get("/modules/{kode}/wilayah")
+def module_wilayah(kode: str, tahun: int, versi: str = "kab", db=Depends(get_db), user=Depends(get_current_user)):
+    # Ringkas per kabupaten/kota, bulanan, satu tahun: [variabel_id, periode_id, wilayah_id, bps, dinas, ganda].
+    # Bila satu data punya dua baris (instansi kab/kota dan instansi provinsi) dipakai versi 'kab' (bawaan) atau 'prov'; ganda: 1 = data BPS, 2 = data Dinas, 3 = keduanya.
+    def ambil(tabel):
+        rows = db.execute(text(f"""
+            SELECT t.variabel_id, t.periode_id, t.wilayah_id, t.nilai, (i.wilayah_id = t.wilayah_id) AS milik
+            FROM {tabel} t JOIN master_instansi i ON i.id=t.instansi_id
+            JOIN master_variabel v ON v.id=t.variabel_id JOIN master_modul m ON m.id=v.modul_id AND m.kode=:kode
+            JOIN master_periode p ON p.id=t.periode_id AND p.tahun=:tahun AND p.jenis_periode='bulanan' AND p.is_active=1
+            JOIN master_wilayah w ON w.id=t.wilayah_id AND w.level_wilayah='kabkot'
+            WHERE v.is_active=1 AND v.kode NOT IN ('LT_LLBS','L_LBS')
+        """), {"kode": kode, "tahun": tahun}).all()
+        out = {}
+        for vid, pid, wid, nilai, milik in rows:
+            e = out.setdefault((vid, pid, wid), {"nilai": None, "milik": False, "n": 0})
+            e["n"] += 1
+            utama = bool(milik) == (versi != "prov")
+            if e["nilai"] is None or (utama and not e["milik"]):
+                e["nilai"], e["milik"] = float(nilai), utama
+        return out
+    bps, dinas = ambil("data_bps"), ambil("data_dinas")
+    return [[k[0], k[1], k[2], (bps.get(k) or {}).get("nilai") or 0, (dinas.get(k) or {}).get("nilai") or 0,
+             (1 if bps.get(k, {}).get("n", 0) > 1 else 0) | (2 if dinas.get(k, {}).get("n", 0) > 1 else 0)] for k in sorted(set(bps) | set(dinas))]
