@@ -6,6 +6,8 @@ export default function ImportResultSummary({ result, onDismiss }) {
   if (!result) return null;
 
   const imported = Number(result.imported || 0);
+  const inserted = Number(result.inserted ?? imported);
+  const updated = Number(result.updated || 0);
   const skipped = Number(result.skipped || 0);
   const partial = skipped > 0;
   const reasons = Object.entries(result.skipped_by_reason || {});
@@ -30,10 +32,14 @@ export default function ImportResultSummary({ result, onDismiss }) {
         {onDismiss && <button type="button" onClick={onDismiss} aria-label="Tutup informasi hasil import" className="rounded-lg p-1 opacity-70 transition hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"><X size={18}/></button>}
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:max-w-sm">
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div className="rounded-xl bg-white/70 px-3 py-2 dark:bg-slate-900/50">
-          <span className="block text-xs opacity-75">Berhasil diproses</span>
-          <strong className="text-lg">{countFormat.format(imported)}</strong>
+          <span className="block text-xs opacity-75">Data baru</span>
+          <strong className="text-lg">{countFormat.format(inserted)}</strong>
+        </div>
+        <div className="rounded-xl bg-white/70 px-3 py-2 dark:bg-slate-900/50">
+          <span className="block text-xs opacity-75">Data ditimpa</span>
+          <strong className="text-lg">{countFormat.format(updated)}</strong>
         </div>
         <div className="rounded-xl bg-white/70 px-3 py-2 dark:bg-slate-900/50">
           <span className="block text-xs opacity-75">Dilewati</span>

@@ -17,6 +17,7 @@ export default function OperatorImport() {
   const [variables, setVariables] = useState([]);
   const [moduleCode, setModuleCode] = useState("");
   const [variableId, setVariableId] = useState("");
+  const [overwriteExisting, setOverwriteExisting] = useState(false);
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState([]);
   const [previewPage, setPreviewPage] = useState(1);
@@ -105,7 +106,7 @@ export default function OperatorImport() {
     }
     setBusy(true); setError(""); setImportResult(null);
     try {
-      const result = await importData(file, source, variableId);
+      const result = await importData(file, source, variableId, overwriteExisting);
       setImportResult(result);
       setFile(null); setPreview([]);
     } catch (requestError) {
@@ -133,6 +134,11 @@ export default function OperatorImport() {
           <p>Impor operator BPS disimpan ke <code>data_bps</code>; instansi selain BPS disimpan ke <code>data_dinas</code>. Sumber ditentukan otomatis dari instansi akun.</p>
           <p className="mt-2">Kolom periode dapat memakai <code>Tanggal</code> atau <code>Tgl Tanam</code> dengan format tanggal atau nama bulan lengkap seperti <code>Juni 2026</code>/<code>2026 Juni</code>, atau pasangan <code>Tahun</code> dan <code>Bulan</code> (angka atau nama bulan). Kolom nilai: <code>{source === "bps" ? "Nilai BPS" : "Nilai Dinas, Nilai, atau Luas"}</code>. Lokasi dapat memakai kode/nama wilayah; jika kosong, wilayah akun digunakan.</p>
         </div>
+
+        <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100">
+          <input type="checkbox" checked={overwriteExisting} onChange={(event) => setOverwriteExisting(event.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-amber-600" />
+          <span><strong className="block text-sm">Timpa data yang sudah ada</strong><span className="mt-1 block text-sm leading-5">Jika aktif, data lama dengan sumber, variabel, wilayah, dan periode yang sama akan diperbarui dari file ini. Jika tidak dicentang, baris duplikat dilewati dan alasannya ditampilkan setelah import.</span></span>
+        </label>
 
         <label className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center transition hover:border-blue-400 hover:bg-blue-50 dark:border-slate-600 dark:bg-slate-900 dark:hover:border-blue-400 dark:hover:bg-slate-800">
           <FileSpreadsheet size={30} className="text-emerald-700"/>
