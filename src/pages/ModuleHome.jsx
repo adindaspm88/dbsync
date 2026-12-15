@@ -108,6 +108,10 @@ const colorThemes = {
 // Padi dan Hortikultura sama-sama berindikator "Pertanian", jadi dibedakan lewat kode modul.
 const moduleKhusus = {
   PAD: { icon: Wheat, color: "orange", label: "Tanaman Pangan" },
+  JAG: {
+    icon: Wheat, color: "orange", label: "Tanaman Pangan",
+    deskripsi: "Dashboard dan perbandingan data BPS dan Dinas untuk komoditas jagung di Jawa Barat.",
+  },
   HOR: {
     icon: Sprout, color: "emerald", label: "Bahan Monev",
     deskripsi: "Bahan monitoring dan evaluasi (monev) hortikultura Jawa Barat. Data berasal dari Dinas melalui Sipedas, tanpa perbandingan dengan BPS.",
@@ -387,7 +391,7 @@ function ModuleHome() {
                 const Icon = meta.icon;
                 const theme = colorThemes[meta.color];
                 const sorot = ringkasan?.[item.kode];
-                const menunggu = ringkasan === null && moduleKhusus[item.kode];
+                const menunggu = ringkasan === null && ["PAD", "HOR"].includes(item.kode);
                 const warnaGaris = { orange: "text-orange-500", emerald: "text-emerald-500" }[meta.color] || "text-blue-500";
 
                 return (

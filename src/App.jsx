@@ -12,7 +12,7 @@ import { ThemeProvider } from "./components/ThemeContext";
 import AdminManagement from "./pages/AdminManagement";
 import OperatorImport from "./pages/OperatorImport";
 
-const NAMA_MODUL = { PAD: "Padi", HOR: "Hortikultura" };
+const NAMA_MODUL = { PAD: "Padi", HOR: "Hortikultura", JAG: "Jagung" };
 
 // Judul tab browser mengikuti halaman yang dibuka.
 function judulDari(path) {
@@ -43,7 +43,7 @@ export default function App() {
       <Route path="/import" element={<OperatorImport />} />
       <Route path="/modul/HOR" element={<DashboardHortikultura />} />
       <Route path="/modul/:kodeModul" element={<DashboardModul />} />
-      <Route path="/modul/:kodeModul/luar-lbs" element={<LuarLbs />} />
+      <Route path="/modul/PAD/luar-lbs" element={<LuarLbs />} />
     <Route path="/modul/:kode_modul/perbandingan/:kode_variabel?" element={<PerbandinganModul />} />
     </Route>
     <Route path="*" element={<NotFound />} />
