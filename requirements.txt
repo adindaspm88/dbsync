@@ -1,0 +1,16 @@
+# Keep FastAPI and Starlette in the compatible range. Starlette 1.0 removed
+# Router.on_startup/on_shutdown, which FastAPI 0.115.x still passes internally.
+fastapi==0.115.12
+starlette==0.46.2
+uvicorn[standard]>=0.34,<1.0
+
+# Application dependencies
+SQLAlchemy>=2.0,<3.0
+PyMySQL>=1.1,<2.0
+python-dotenv>=1.0,<2.0
+python-jose[cryptography]>=3.4,<4.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
+pandas>=2.2,<3.0
+openpyxl>=3.1,<4.0
+python-multipart>=0.0.20,<1.0
