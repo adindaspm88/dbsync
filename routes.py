@@ -140,9 +140,27 @@ def module_variables(kode: str, db=Depends(get_db), user=Depends(get_current_use
 @router.get("/modules/{kode}/dashboard")
 def module_dashboard(kode: str, tahun: int | None = None, wilayah_id: int | None = None, db=Depends(get_db), user=Depends(get_current_user)):
     return db.execute(text("""
-        WITH bps_aggregate AS (
+        WITH bps_latest AS (
+            SELECT b.*, ROW_NUMBER() OVER (
+                PARTITION BY b.variabel_id,b.periode_id,b.wilayah_id
+                ORDER BY COALESCE(b.updated_at,b.created_at) DESC,b.id DESC
+            ) AS rn FROM data_bps b
+            JOIN master_variabel filter_v ON filter_v.id=b.variabel_id AND filter_v.is_active=1
+            JOIN master_modul filter_m ON filter_m.id=filter_v.modul_id AND filter_m.kode=:kode AND filter_m.is_active=1
+            JOIN master_periode filter_p ON filter_p.id=b.periode_id AND filter_p.is_active=1
+                AND (:tahun IS NULL OR filter_p.tahun=:tahun)
+        ), dinas_latest AS (
+            SELECT d.*, ROW_NUMBER() OVER (
+                PARTITION BY d.variabel_id,d.periode_id,d.wilayah_id
+                ORDER BY COALESCE(d.updated_at,d.created_at) DESC,d.id DESC
+            ) AS rn FROM data_dinas d
+            JOIN master_variabel filter_v ON filter_v.id=d.variabel_id AND filter_v.is_active=1
+            JOIN master_modul filter_m ON filter_m.id=filter_v.modul_id AND filter_m.kode=:kode AND filter_m.is_active=1
+            JOIN master_periode filter_p ON filter_p.id=d.periode_id AND filter_p.is_active=1
+                AND (:tahun IS NULL OR filter_p.tahun=:tahun)
+        ), bps_aggregate AS (
             SELECT b.variabel_id,b.periode_id,SUM(b.nilai) AS total_bps
-            FROM data_bps b
+            FROM bps_latest b
             JOIN master_wilayah wb ON wb.id=b.wilayah_id
             JOIN master_variabel vb ON vb.id=b.variabel_id
             JOIN master_modul mb ON mb.id=vb.modul_id
@@ -150,16 +168,14 @@ def module_dashboard(kode: str, tahun: int | None = None, wilayah_id: int | None
                 wb.level_wilayah='kabkot'
                 OR (mb.kode='JAG' AND wb.level_wilayah='provinsi')
             )
-              AND b.id=(SELECT b2.id FROM data_bps b2
-                  WHERE b2.variabel_id=b.variabel_id AND b2.periode_id=b.periode_id AND b2.wilayah_id=b.wilayah_id
-                  ORDER BY COALESCE(b2.updated_at,b2.created_at) DESC,b2.id DESC LIMIT 1)
+              AND b.rn=1
               AND (:wilayah_id IS NULL
                    OR :wilayah_id=(SELECT id FROM master_wilayah WHERE level_wilayah='provinsi' LIMIT 1)
                    OR b.wilayah_id=:wilayah_id)
             GROUP BY b.variabel_id,b.periode_id
         ), dinas_aggregate AS (
             SELECT d.variabel_id,d.periode_id,SUM(d.nilai) AS total_dinas
-            FROM data_dinas d
+            FROM dinas_latest d
             JOIN master_variabel vd ON vd.id=d.variabel_id
             JOIN master_modul md ON md.id=vd.modul_id
             JOIN master_wilayah wd ON wd.id=d.wilayah_id
@@ -170,9 +186,7 @@ def module_dashboard(kode: str, tahun: int | None = None, wilayah_id: int | None
                 OR (md.kode='JAG' AND wd.level_wilayah='provinsi')
                 OR (vd.kode='LT_LLBS' AND wd.level_wilayah='deskel')
             )
-              AND d.id=(SELECT d2.id FROM data_dinas d2
-                  WHERE d2.variabel_id=d.variabel_id AND d2.periode_id=d.periode_id AND d2.wilayah_id=d.wilayah_id
-                  ORDER BY COALESCE(d2.updated_at,d2.created_at) DESC,d2.id DESC LIMIT 1)
+              AND d.rn=1
               AND (:wilayah_id IS NULL
                    OR :wilayah_id=(SELECT id FROM master_wilayah WHERE level_wilayah='provinsi' LIMIT 1)
                    OR wd.id=:wilayah_id
@@ -205,6 +219,25 @@ def lookups(db=Depends(get_db), user=Depends(get_current_user)):
 @router.get("/modules/{kode}/comparison")
 def module_comparison(kode: str, tahun: int | None = None, db=Depends(get_db), user=Depends(get_current_user)):
     return db.execute(text("""
+        WITH bps_latest AS (
+            SELECT b.*, ROW_NUMBER() OVER (
+                PARTITION BY b.variabel_id,b.periode_id,b.wilayah_id
+                ORDER BY COALESCE(b.updated_at,b.created_at) DESC,b.id DESC
+            ) AS rn FROM data_bps b
+            JOIN master_variabel filter_v ON filter_v.id=b.variabel_id AND filter_v.is_active=1
+            JOIN master_modul filter_m ON filter_m.id=filter_v.modul_id AND filter_m.kode=:kode AND filter_m.is_active=1
+            JOIN master_periode filter_p ON filter_p.id=b.periode_id AND filter_p.is_active=1
+                AND (:tahun IS NULL OR filter_p.tahun=:tahun)
+        ), dinas_latest AS (
+            SELECT d.*, ROW_NUMBER() OVER (
+                PARTITION BY d.variabel_id,d.periode_id,d.wilayah_id
+                ORDER BY COALESCE(d.updated_at,d.created_at) DESC,d.id DESC
+            ) AS rn FROM data_dinas d
+            JOIN master_variabel filter_v ON filter_v.id=d.variabel_id AND filter_v.is_active=1
+            JOIN master_modul filter_m ON filter_m.id=filter_v.modul_id AND filter_m.kode=:kode AND filter_m.is_active=1
+            JOIN master_periode filter_p ON filter_p.id=d.periode_id AND filter_p.is_active=1
+                AND (:tahun IS NULL OR filter_p.tahun=:tahun)
+        )
         SELECT v.id AS variabel_id, v.kode AS kode_variabel, v.nama AS nama_variabel,
                v.satuan, w.id AS wilayah_id, w.kode_wilayah AS kode_kabupaten,
                w.nama_wilayah, p.id AS periode_id, p.tahun, p.nomor_periode,
@@ -217,17 +250,11 @@ def module_comparison(kode: str, tahun: int | None = None, db=Depends(get_db), u
         FROM (
             SELECT variabel_id, periode_id, wilayah_id, nilai, 'bps' AS sumber,
                    NULL AS justifikasi, NULL AS status_verifikasi, id
-            FROM data_bps b
-            WHERE b.id=(SELECT b2.id FROM data_bps b2
-                WHERE b2.variabel_id=b.variabel_id AND b2.periode_id=b.periode_id AND b2.wilayah_id=b.wilayah_id
-                ORDER BY COALESCE(b2.updated_at,b2.created_at) DESC,b2.id DESC LIMIT 1)
+            FROM bps_latest b WHERE b.rn=1
             UNION ALL
             SELECT variabel_id, periode_id, wilayah_id, nilai, 'dinas' AS sumber,
                    justifikasi, status_verifikasi, id
-            FROM data_dinas d
-            WHERE d.id=(SELECT d2.id FROM data_dinas d2
-                WHERE d2.variabel_id=d.variabel_id AND d2.periode_id=d.periode_id AND d2.wilayah_id=d.wilayah_id
-                ORDER BY COALESCE(d2.updated_at,d2.created_at) DESC,d2.id DESC LIMIT 1)
+            FROM dinas_latest d WHERE d.rn=1
         ) x
         JOIN master_modul m ON m.kode=:kode AND m.is_active=1
         JOIN master_variabel v ON v.id=x.variabel_id AND v.modul_id=m.id AND v.is_active=1
