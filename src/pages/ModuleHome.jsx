@@ -17,8 +17,8 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { getModules } from "../services/dashboardService";
-import { fmt, ringkas } from "../utils/ringkasModul";
+import { getDashboardData, getHortikulturaData, getLookups, getModules, getModuleVariables } from "../services/dashboardService";
+import { fmt, ringkas, ringkasHor, ringkasJagung, ringkasPadi } from "../utils/ringkasModul";
 
 // Tema warna dan ikon setiap modul
 const moduleConfig = [
@@ -184,8 +184,21 @@ function ModuleHome() {
     fetchModules();
   }, [fetchModules]);
 
-  // Ringkasan kartu saat ini dinonaktifkan; halaman pemilihan modul cukup memuat metadata modul.
-  const ringkasan = {};
+  // Ringkasan dimuat setelah metadata modul tersedia; tidak menahan tampilan kartu.
+  const [ringkasan, setRingkasan] = useState(null);
+  useEffect(() => {
+    const kode = modules.map((m) => m.kode);
+    if (!modules.length) return undefined;
+    let aktif = true;
+    const tugas = [
+      kode.includes("PAD") && ["PAD", getDashboardData("PAD").then(ringkasPadi)],
+      kode.includes("JAG") && ["JAG", Promise.all([getDashboardData("JAG"), getLookups()]).then(([rows, lookup]) => ringkasJagung(rows, lookup.periodes))],
+      kode.includes("HOR") && ["HOR", Promise.all([getModuleVariables("HOR"), getLookups(), getHortikulturaData()]).then(([v, l, r]) => ringkasHor(v, l.periodes, r))],
+    ].filter(Boolean);
+    Promise.all(tugas.map(([k, p]) => p.then((v) => [k, v]).catch(() => [k, null])))
+      .then((entries) => aktif && setRingkasan(Object.fromEntries(entries)));
+    return () => { aktif = false; };
+  }, [modules]);
 
   const filteredModules = useMemo(() => {
     const keyword = search.toLowerCase().trim();
