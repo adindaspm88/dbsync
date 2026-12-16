@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, Body
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.exc import IntegrityError
 import pandas as pd
 import io
@@ -44,6 +44,28 @@ class LuarLbsValue(BaseModel):
     longitude: float | None = None
     foto_fase: str | None = None
     foto_polygon: str | None = None
+
+
+def _existing_natural_rows(db, table: str, variable_id: int, region_id: int, period_id: int):
+    if table not in {"data_bps", "data_dinas"}:
+        raise ValueError("Tabel sumber tidak valid")
+    return db.execute(text(f"""
+        SELECT id, instansi_id FROM {table}
+        WHERE variabel_id=:v AND wilayah_id=:w AND periode_id=:p
+        ORDER BY COALESCE(updated_at, created_at) DESC, id DESC
+        FOR UPDATE
+    """), {"v": variable_id, "w": region_id, "p": period_id}).mappings().all()
+
+
+def _keep_one_natural_row(db, table: str, rows):
+    if not rows:
+        return None
+    keep_id = rows[0]["id"]
+    if len(rows) > 1:
+        db.execute(text(f"DELETE FROM {table} WHERE id IN :ids").bindparams(
+            bindparam("ids", expanding=True)
+        ), {"ids": [row["id"] for row in rows[1:]]})
+    return keep_id
 
 
 @router.post("/auth/login")
@@ -128,6 +150,9 @@ def module_dashboard(kode: str, tahun: int | None = None, wilayah_id: int | None
                 wb.level_wilayah='kabkot'
                 OR (mb.kode='JAG' AND wb.level_wilayah='provinsi')
             )
+              AND b.id=(SELECT b2.id FROM data_bps b2
+                  WHERE b2.variabel_id=b.variabel_id AND b2.periode_id=b.periode_id AND b2.wilayah_id=b.wilayah_id
+                  ORDER BY COALESCE(b2.updated_at,b2.created_at) DESC,b2.id DESC LIMIT 1)
               AND (:wilayah_id IS NULL
                    OR :wilayah_id=(SELECT id FROM master_wilayah WHERE level_wilayah='provinsi' LIMIT 1)
                    OR b.wilayah_id=:wilayah_id)
@@ -145,6 +170,9 @@ def module_dashboard(kode: str, tahun: int | None = None, wilayah_id: int | None
                 OR (md.kode='JAG' AND wd.level_wilayah='provinsi')
                 OR (vd.kode='LT_LLBS' AND wd.level_wilayah='deskel')
             )
+              AND d.id=(SELECT d2.id FROM data_dinas d2
+                  WHERE d2.variabel_id=d.variabel_id AND d2.periode_id=d.periode_id AND d2.wilayah_id=d.wilayah_id
+                  ORDER BY COALESCE(d2.updated_at,d2.created_at) DESC,d2.id DESC LIMIT 1)
               AND (:wilayah_id IS NULL
                    OR :wilayah_id=(SELECT id FROM master_wilayah WHERE level_wilayah='provinsi' LIMIT 1)
                    OR wd.id=:wilayah_id
@@ -181,19 +209,25 @@ def module_comparison(kode: str, tahun: int | None = None, db=Depends(get_db), u
                v.satuan, w.id AS wilayah_id, w.kode_wilayah AS kode_kabupaten,
                w.nama_wilayah, p.id AS periode_id, p.tahun, p.nomor_periode,
                p.jenis_periode, p.periode_label,
-               SUM(CASE WHEN x.sumber='bps' THEN x.nilai END) AS nilai_bps,
-               SUM(CASE WHEN x.sumber='dinas' THEN x.nilai END) AS nilai_dinas,
+               MAX(CASE WHEN x.sumber='bps' THEN x.nilai END) AS nilai_bps,
+               MAX(CASE WHEN x.sumber='dinas' THEN x.nilai END) AS nilai_dinas,
                MAX(CASE WHEN x.sumber='dinas' THEN x.justifikasi END) AS narasi_dinas,
                MAX(CASE WHEN x.sumber='dinas' THEN x.status_verifikasi END) AS status_verifikasi,
                MAX(CASE WHEN x.sumber='dinas' THEN x.id END) AS dinas_id
         FROM (
             SELECT variabel_id, periode_id, wilayah_id, nilai, 'bps' AS sumber,
                    NULL AS justifikasi, NULL AS status_verifikasi, id
-            FROM data_bps
+            FROM data_bps b
+            WHERE b.id=(SELECT b2.id FROM data_bps b2
+                WHERE b2.variabel_id=b.variabel_id AND b2.periode_id=b.periode_id AND b2.wilayah_id=b.wilayah_id
+                ORDER BY COALESCE(b2.updated_at,b2.created_at) DESC,b2.id DESC LIMIT 1)
             UNION ALL
             SELECT variabel_id, periode_id, wilayah_id, nilai, 'dinas' AS sumber,
                    justifikasi, status_verifikasi, id
-            FROM data_dinas
+            FROM data_dinas d
+            WHERE d.id=(SELECT d2.id FROM data_dinas d2
+                WHERE d2.variabel_id=d.variabel_id AND d2.periode_id=d.periode_id AND d2.wilayah_id=d.wilayah_id
+                ORDER BY COALESCE(d2.updated_at,d2.created_at) DESC,d2.id DESC LIMIT 1)
         ) x
         JOIN master_modul m ON m.kode=:kode AND m.is_active=1
         JOIN master_variabel v ON v.id=x.variabel_id AND v.modul_id=m.id AND v.is_active=1
@@ -217,9 +251,10 @@ def save_dinas(payload: DinasValue, db=Depends(get_db), user=Depends(get_current
         raise HTTPException(400, "Instansi Dinas untuk wilayah ini belum tersedia")
     params = {"v": payload.variabel_id, "i": instansi_id, "w": payload.wilayah_id,
               "p": payload.periode_id, "n": payload.nilai, "j": payload.justifikasi, "u": user["id"]}
-    existing = db.execute(text("SELECT id FROM data_dinas WHERE variabel_id=:v AND wilayah_id=:w AND periode_id=:p LIMIT 1"), params).scalar()
+    existing_rows = _existing_natural_rows(db, "data_dinas", payload.variabel_id, payload.wilayah_id, payload.periode_id)
+    existing = _keep_one_natural_row(db, "data_dinas", existing_rows)
     if existing:
-        db.execute(text("UPDATE data_dinas SET nilai=:n, justifikasi=:j, updated_by=:u, updated_at=NOW() WHERE id=:id"), {**params, "id": existing})
+        db.execute(text("UPDATE data_dinas SET instansi_id=:i, nilai=:n, justifikasi=:j, updated_by=:u, updated_at=NOW() WHERE id=:id"), {**params, "id": existing})
     else:
         db.execute(text("""
             INSERT INTO data_dinas (variabel_id, instansi_id, wilayah_id, periode_id, nilai,
@@ -241,9 +276,10 @@ def save_luar_lbs(payload: LuarLbsValue, db=Depends(get_db), user=Depends(get_cu
     params = {"v":payload.variabel_id,"i":instansi_id,"w":payload.wilayah_id,"p":payload.periode_id,
         "n":payload.nilai,"k":payload.nama_kelompok,"lat":payload.latitude,"lng":payload.longitude,
         "foto":payload.foto_fase,"polygon":payload.foto_polygon,"u":user["id"]}
-    existing = db.execute(text("SELECT id FROM data_dinas WHERE variabel_id=:v AND wilayah_id=:w AND periode_id=:p LIMIT 1"), params).scalar()
+    existing_rows = _existing_natural_rows(db, "data_dinas", payload.variabel_id, payload.wilayah_id, payload.periode_id)
+    existing = _keep_one_natural_row(db, "data_dinas", existing_rows)
     if existing:
-        db.execute(text("""UPDATE data_dinas SET nilai=:n, nama_kelompok=:k, latitude=:lat,
+        db.execute(text("""UPDATE data_dinas SET instansi_id=:i, nilai=:n, nama_kelompok=:k, latitude=:lat,
             longitude=:lng, foto_fase=:foto, foto_polygon=:polygon, updated_by=:u,
             updated_at=NOW() WHERE id=:id"""), {**params,"id":existing})
     else:
@@ -271,6 +307,9 @@ def luar_lbs(kode: str, tahun: int | None = None, db=Depends(get_db), user=Depen
         JOIN master_periode p ON p.id=d.periode_id
         WHERE m.kode=:kode AND v.kode IN ('LT_LLBS','L_LBS')
           AND (:tahun IS NULL OR p.tahun=:tahun)
+          AND d.id=(SELECT d2.id FROM data_dinas d2
+              WHERE d2.variabel_id=d.variabel_id AND d2.periode_id=d.periode_id AND d2.wilayah_id=d.wilayah_id
+              ORDER BY COALESCE(d2.updated_at,d2.created_at) DESC,d2.id DESC LIMIT 1)
         ORDER BY p.tahun DESC, p.id DESC, w.nama_wilayah
     """), {"kode": kode, "tahun": tahun}).mappings().all()
 
@@ -804,6 +843,13 @@ def recon(variabel_id: int, periode_id: int, db=Depends(get_db), user=Depends(ge
             ON bps.variabel_id = dinas.variabel_id
         AND bps.periode_id = dinas.periode_id
         AND bps.wilayah_id = dinas.wilayah_id
+        AND dinas.id = (
+            SELECT d2.id FROM data_dinas d2
+            WHERE d2.variabel_id=bps.variabel_id
+              AND d2.periode_id=bps.periode_id
+              AND d2.wilayah_id=bps.wilayah_id
+            ORDER BY COALESCE(d2.updated_at,d2.created_at) DESC,d2.id DESC LIMIT 1
+        )
 
         LEFT JOIN master_wilayah w
             ON w.id = bps.wilayah_id
@@ -974,13 +1020,10 @@ def import_data(
             continue
 
         table = "data_dinas" if sumber == "dinas" else "data_bps"
-        existing_id = db.execute(text(f"""
-            SELECT id FROM {table}
-            WHERE variabel_id=:v AND instansi_id=:i AND wilayah_id=:w AND periode_id=:p
-            LIMIT 1
-        """), {"v": variabel_id, "i": row_instansi_id, "w": region_id, "p": period_id}).scalar()
+        existing_rows = _existing_natural_rows(db, table, variabel_id, region_id, period_id)
+        existing_id = _keep_one_natural_row(db, table, existing_rows)
         if existing_id and not timpa_data:
-            record_skip(excel_row, "Data dengan sumber, variabel, wilayah, dan periode ini sudah ada. Aktifkan checklist 'Timpa data yang sudah ada' untuk memperbaruinya.")
+            record_skip(excel_row, "Data untuk variabel, wilayah, dan periode ini sudah ada (termasuk dari instansi lain). Aktifkan checklist 'Timpa data yang sudah ada' untuk memperbaruinya.")
             continue
 
         if sumber == "dinas":
@@ -994,7 +1037,7 @@ def import_data(
             }
             if existing_id:
                 db.execute(text("""
-                    UPDATE data_dinas SET nilai=:n,latitude=:lat,longitude=:lng,nama_kelompok=:kel,
+                    UPDATE data_dinas SET instansi_id=:i,nilai=:n,latitude=:lat,longitude=:lng,nama_kelompok=:kel,
                         updated_by=:user_id,updated_at=NOW() WHERE id=:id
                 """), {**values, "id": existing_id})
             else:
@@ -1006,7 +1049,7 @@ def import_data(
         else:
             values = {"v": variabel_id, "i": row_instansi_id, "p": period_id, "w": region_id, "n": float(value), "user_id": user["id"]}
             if existing_id:
-                db.execute(text("UPDATE data_bps SET nilai=:n,updated_by=:user_id,updated_at=NOW() WHERE id=:id"), {**values, "id": existing_id})
+                db.execute(text("UPDATE data_bps SET instansi_id=:i,nilai=:n,updated_by=:user_id,updated_at=NOW() WHERE id=:id"), {**values, "id": existing_id})
             else:
                 db.execute(text("""
                     INSERT INTO data_bps (variabel_id,instansi_id,periode_id,wilayah_id,nilai,created_by,updated_by,created_at)
