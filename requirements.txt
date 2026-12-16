@@ -1,7 +1,7 @@
-# Keep FastAPI and Starlette in the compatible range. Starlette 1.0 removed
-# Router.on_startup/on_shutdown, which FastAPI 0.115.x still passes internally.
-fastapi==0.115.12
-starlette==0.46.2
+# FastAPI 0.139 supports Starlette 1.x and Python 3.10. Pin Starlette 1.0.1
+# to avoid the removed Router startup arguments and satisfy shared server deps.
+fastapi==0.139.2
+starlette==1.0.1
 uvicorn[standard]>=0.34,<1.0
 
 # Application dependencies
